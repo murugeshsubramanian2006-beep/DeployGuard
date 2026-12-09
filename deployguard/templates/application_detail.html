@@ -1,0 +1,572 @@
+{% extends "base.html" %}
+
+{% block title %}{{ application.name }} - DeployGuard{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1 class="page-title">{{ application.name }}</h1>
+        <p class="page-subtitle">{{ application.description or 'No description provided.' }}</p>
+    </div>
+    <div class="page-actions">
+        <a href="{{ url_for('applications.list_view') }}" class="btn btn-secondary">Back to Applications</a>
+        <form method="post" action="{{ url_for('applications.toggle_monitoring', app_id=application.id) }}" class="inline-form">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button type="submit" class="btn btn-secondary">
+                {{ 'Disable Monitoring' if application.monitoring_enabled else 'Enable Monitoring' }}
+            </button>
+        </form>
+        <form
+            method="post"
+            action="{{ url_for('applications.delete_view', app_id=application.id) }}"
+            class="inline-form js-confirm-form"
+            data-confirm-title="Confirm Application Removal"
+            data-confirm-message="Remove '{{ application.name }}' from DeployGuard?"
+            data-confirm-detail="{{ application.root_path }}"
+            data-confirm-note="Related database records, including any baseline, will be removed. Local files and folders on your computer will not be deleted."
+            data-confirm-label="Remove Application"
+            data-confirm-variant="danger"
+            data-loading-label="Removing..."
+        >
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button type="submit" class="btn btn-danger">Delete Application</button>
+        </form>
+    </div>
+</div>
+
+<section class="panel" aria-labelledby="app-details-heading">
+    <div class="panel-header">
+        <h2 id="app-details-heading" class="panel-title">Stored Application Details</h2>
+        <p class="panel-subtitle">Canonical local path and registration metadata stored in SQLite.</p>
+    </div>
+
+    <div class="meta-list">
+        <div class="meta-item">
+            <div class="meta-label">Application ID</div>
+            <div class="meta-value mono-cell">#{{ application.id }}</div>
+        </div>
+        <div class="meta-item">
+            <div class="meta-label">Monitoring Status</div>
+            <div class="meta-value">
+                {% if application.monitoring_enabled %}
+                <span class="status-pill status-pill-success">Enabled</span>
+                {% else %}
+                <span class="status-pill status-pill-muted">Disabled</span>
+                {% endif %}
+            </div>
+        </div>
+        <div class="meta-item">
+            <div class="meta-label">Registered (UTC)</div>
+            <div class="meta-value mono-cell">{{ application.created_at | utc }}</div>
+        </div>
+        <div class="meta-item">
+            <div class="meta-label">Last Updated (UTC)</div>
+            <div class="meta-value mono-cell">{{ application.updated_at | utc }}</div>
+        </div>
+    </div>
+
+    <div class="detail-row">
+        <div class="meta-label">Canonical Directory Path</div>
+        <div class="detail-path mono-cell">{{ application.root_path }}</div>
+    </div>
+</section>
+
+<section class="panel section-gap" aria-labelledby="containment-heading">
+    <div class="panel-header panel-header-row">
+        <div>
+            <h2 id="containment-heading" class="panel-title">Intelligent Containment Mode</h2>
+            <p class="panel-subtitle">Logical baseline freeze activated automatically when suspicious file changes are detected.</p>
+        </div>
+        <div class="page-actions">
+            <a href="{{ url_for('alerts.list_view', app_id=application.id) }}" class="btn btn-secondary btn-sm">Investigate Alerts ({{ unresolved_alert_count }} unresolved)</a>
+            {% if application.containment_active %}
+                {% if unresolved_alert_count == 0 %}
+                <form
+                    method="post"
+                    action="{{ url_for('applications.release_containment_view', app_id=application.id) }}"
+                    class="inline-form js-confirm-form"
+                    data-confirm-title="Release Containment Mode"
+                    data-confirm-message="Release containment mode for '{{ application.name }}' and return it to normal monitoring?"
+                    data-confirm-detail="Unresolved alerts remaining: 0"
+                    data-confirm-note="The existing trusted baseline (including any individually approved file changes) will be preserved, and this release will be recorded in the audit log."
+                    data-confirm-label="Release Containment"
+                    data-confirm-variant="primary"
+                    data-loading-label="Releasing..."
+                    data-loading-show="containment-loading"
+                    data-loading-hide="containment-body"
+                >
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <button type="submit" id="release-containment-btn" class="btn btn-primary btn-sm">Release Containment</button>
+                </form>
+                {% else %}
+                <button type="button" id="release-containment-btn" class="btn btn-secondary btn-sm" disabled>Release Containment</button>
+                {% endif %}
+            {% endif %}
+        </div>
+    </div>
+
+    <div id="containment-loading" class="skeleton-block" hidden aria-live="polite" aria-busy="true">
+        <p class="skeleton-caption">Updating containment state and recording audit entry...</p>
+        <div class="skeleton skeleton-row"></div>
+    </div>
+
+    <div id="containment-body">
+        {% if application.containment_active %}
+        <div class="notice notice-error">
+            <strong>Containment Active:</strong> Baseline updates are frozen while suspicious changes are under investigation. Integrity scanning continues so additional changes can be detected. Monitored files on disk are never altered or locked.
+        </div>
+        {% endif %}
+
+        <div class="meta-list">
+            <div class="meta-item">
+                <div class="meta-label">Containment Status</div>
+                <div class="meta-value">
+                    {% if application.containment_active %}
+                    <span class="status-pill status-pill-danger">Active</span>
+                    {% else %}
+                    <span class="status-pill status-pill-success">Inactive</span>
+                    {% endif %}
+                </div>
+            </div>
+            <div class="meta-item">
+                <div class="meta-label">Activation Time (UTC)</div>
+                <div class="meta-value mono-cell">
+                    {{ (application.containment_activated_at | utc) if application.containment_activated_at else 'Never activated' }}
+                </div>
+            </div>
+            <div class="meta-item">
+                <div class="meta-label">Unresolved Alerts</div>
+                <div class="meta-value {% if unresolved_alert_count %}text-danger{% endif %}">{{ unresolved_alert_count }}</div>
+            </div>
+            <div class="meta-item">
+                <div class="meta-label">Last Released (UTC)</div>
+                <div class="meta-value mono-cell">
+                    {{ (application.containment_released_at | utc) if application.containment_released_at else 'Not applicable' }}
+                </div>
+            </div>
+        </div>
+
+        {% if application.containment_reason %}
+        <div class="detail-row">
+            <div class="meta-label">Containment Reason</div>
+            <div class="detail-path">{{ application.containment_reason }}</div>
+        </div>
+        {% endif %}
+
+        {% if application.containment_active and unresolved_alert_count > 0 %}
+        <div class="notice notice-warning section-gap-sm" style="margin-bottom: 0;">
+            Containment cannot be released while {{ unresolved_alert_count }} unresolved alert{{ '' if unresolved_alert_count == 1 else 's' }} remain. Review each alert to approve legitimate changes or reject/resolve suspicious changes before releasing containment.
+        </div>
+        {% elif application.containment_active %}
+        <div class="notice notice-success section-gap-sm" style="margin-bottom: 0;">
+            All alerts for this application have been addressed. You may now explicitly release containment mode above.
+        </div>
+        {% endif %}
+    </div>
+</section>
+
+<section class="panel section-gap" aria-labelledby="baseline-heading">
+    <div class="panel-header panel-header-row">
+        <div>
+            <h2 id="baseline-heading" class="panel-title">Trusted SHA-256 Baseline</h2>
+            <p class="panel-subtitle">Approved file state used for future integrity comparison.</p>
+        </div>
+        <div class="page-actions">
+            {% if application.baseline_status == 'ready' %}
+            <a href="{{ url_for('applications.baseline_files_view', app_id=application.id) }}" class="btn btn-secondary btn-sm">View Baseline Files</a>
+            {% elif application.monitoring_enabled %}
+            <form
+                method="post"
+                action="{{ url_for('applications.create_baseline_view', app_id=application.id) }}"
+                class="inline-form js-confirm-form"
+                data-confirm-title="Create Trusted Baseline"
+                data-confirm-message="Hash every eligible file in '{{ application.name }}' and store the result as the trusted baseline?"
+                data-confirm-detail="{{ application.root_path }}"
+                data-confirm-note="Only create a baseline when the current files are known to be in an approved state. The baseline will not be replaced automatically afterwards."
+                data-confirm-label="Create Baseline"
+                data-confirm-variant="primary"
+                data-loading-label="Creating baseline..."
+                data-loading-show="baseline-loading"
+                data-loading-hide="baseline-body"
+            >
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit" id="create-baseline-btn" class="btn btn-primary btn-sm">Create Baseline</button>
+            </form>
+            {% else %}
+            <button type="button" class="btn btn-secondary btn-sm" disabled>Create Baseline</button>
+            {% endif %}
+        </div>
+    </div>
+
+    <div id="baseline-loading" class="skeleton-block" hidden aria-live="polite" aria-busy="true">
+        <p class="skeleton-caption">Hashing files and storing the baseline. Large directories can take a while.</p>
+        <div class="meta-list">
+            <div class="meta-item"><div class="skeleton skeleton-line-sm"></div><div class="skeleton skeleton-line"></div></div>
+            <div class="meta-item"><div class="skeleton skeleton-line-sm"></div><div class="skeleton skeleton-line"></div></div>
+            <div class="meta-item"><div class="skeleton skeleton-line-sm"></div><div class="skeleton skeleton-line"></div></div>
+            <div class="meta-item"><div class="skeleton skeleton-line-sm"></div><div class="skeleton skeleton-line"></div></div>
+        </div>
+    </div>
+
+    <div id="baseline-body">
+        <div class="meta-list">
+            <div class="meta-item">
+                <div class="meta-label">Baseline Status</div>
+                <div class="meta-value">
+                    {% if application.baseline_status == 'ready' %}
+                    <span class="status-pill status-pill-success">Created</span>
+                    {% else %}
+                    <span class="status-pill status-pill-muted">Not Created</span>
+                    {% endif %}
+                </div>
+            </div>
+            <div class="meta-item">
+                <div class="meta-label">Baseline Created (UTC)</div>
+                <div class="meta-value mono-cell">
+                    {{ (application.baseline_created_at | utc) if application.baseline_status == 'ready' else 'Not created' }}
+                </div>
+            </div>
+        </div>
+
+        {% if application.baseline_status == 'ready' %}
+        <div class="meta-list section-gap-sm">
+            <div class="meta-item">
+                <div class="meta-label">Total Files Included</div>
+                <div class="meta-value">{{ application.baseline_included_count }}</div>
+            </div>
+            <div class="meta-item">
+                <div class="meta-label">Total Entries Excluded</div>
+                <div class="meta-value">{{ application.baseline_excluded_count }}</div>
+            </div>
+            <div class="meta-item">
+                <div class="meta-label">Successful Hashes</div>
+                <div class="meta-value">{{ application.baseline_hashed_count }}</div>
+            </div>
+            <div class="meta-item">
+                <div class="meta-label">Failed Files</div>
+                <div class="meta-value {% if application.baseline_failed_count %}text-danger{% endif %}">{{ application.baseline_failed_count }}</div>
+            </div>
+        </div>
+
+        {% if baseline_details %}
+        <p class="form-help section-gap-sm">
+            Excluded breakdown: {{ baseline_details.get('excluded_dirs', 0) }} director{{ 'y' if baseline_details.get('excluded_dirs', 0) == 1 else 'ies' }} (contents not traversed),
+            {{ baseline_details.get('excluded_files', 0) }} file(s) matching exclusion rules,
+            {{ baseline_details.get('skipped_links', 0) }} symbolic link(s) or junction(s) not followed,
+            {{ baseline_details.get('oversized_files', 0) }} file(s) above the size limit.
+        </p>
+        {% endif %}
+
+        {% if baseline_details.get('failures') %}
+        <h3 class="subsection-title">Files That Could Not Be Hashed</h3>
+        <div class="table-wrap">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>Relative Path</th>
+                        <th>Reason</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for failure in baseline_details.get('failures') %}
+                    <tr>
+                        <td class="mono-cell">{{ failure.relative_path }}</td>
+                        <td>{{ failure.reason }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% if baseline_details.get('failures_truncated') %}
+        <p class="form-help">Only the first 100 failures are listed.</p>
+        {% endif %}
+        {% endif %}
+
+        <div class="notice section-gap-sm" style="margin-bottom: 0;">
+            This baseline is protected from automatic replacement. Integrity scans compare current files against it without modifying the baseline.
+        </div>
+        {% elif not application.monitoring_enabled %}
+        <div class="notice notice-warning section-gap-sm" style="margin-bottom: 0;">
+            Monitoring is disabled for this application. Enable monitoring to create a baseline.
+        </div>
+        {% else %}
+        <div class="empty-state section-gap-sm">
+            <p class="empty-state-title">No baseline created yet</p>
+            <p class="empty-state-text">Create a baseline when the application files are in a known, approved state.</p>
+        </div>
+        {% endif %}
+    </div>
+</section>
+
+<section class="panel section-gap" aria-labelledby="scan-heading">
+    <div class="panel-header panel-header-row">
+        <div>
+            <h2 id="scan-heading" class="panel-title">File Integrity Scanning</h2>
+            <p class="panel-subtitle">Compare current directory files against the stored trusted SHA-256 baseline.</p>
+        </div>
+        <div class="page-actions">
+            <a href="{{ url_for('alerts.list_view', app_id=application.id) }}" class="btn btn-secondary btn-sm">View App Alerts</a>
+            {% if application.monitoring_enabled and application.baseline_status == 'ready' %}
+            <form
+                method="post"
+                action="{{ url_for('applications.run_scan_view', app_id=application.id) }}"
+                class="inline-form js-confirm-form"
+                data-confirm-title="Run Integrity Scan"
+                data-confirm-message="Compare the current files in '{{ application.name }}' against its trusted SHA-256 baseline?"
+                data-confirm-detail="{{ application.root_path }}"
+                data-confirm-note="Scanning is strictly read-only. It will not modify, restore, or delete application files, and it will not alter the stored trusted baseline."
+                data-confirm-label="Run Integrity Scan"
+                data-confirm-variant="primary"
+                data-loading-label="Scanning..."
+                data-loading-show="scan-loading"
+                data-loading-hide="scan-body"
+            >
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit" id="run-scan-btn" class="btn btn-primary btn-sm">Run Integrity Scan</button>
+            </form>
+            {% else %}
+            <button type="button" id="run-scan-btn" class="btn btn-secondary btn-sm" disabled>Run Integrity Scan</button>
+            {% endif %}
+        </div>
+    </div>
+
+    <div id="scan-loading" class="skeleton-block" hidden aria-live="polite" aria-busy="true">
+        <p class="skeleton-caption">Scanning directory and comparing SHA-256 hashes against the trusted baseline...</p>
+        <div class="meta-list">
+            <div class="meta-item"><div class="skeleton skeleton-line-sm"></div><div class="skeleton skeleton-line"></div></div>
+            <div class="meta-item"><div class="skeleton skeleton-line-sm"></div><div class="skeleton skeleton-line"></div></div>
+            <div class="meta-item"><div class="skeleton skeleton-line-sm"></div><div class="skeleton skeleton-line"></div></div>
+            <div class="meta-item"><div class="skeleton skeleton-line-sm"></div><div class="skeleton skeleton-line"></div></div>
+        </div>
+        <div class="section-gap-sm">
+            <div class="skeleton skeleton-row"></div>
+            <div class="skeleton skeleton-row"></div>
+            <div class="skeleton skeleton-row"></div>
+        </div>
+    </div>
+
+    <div id="scan-body">
+        {% if not application.monitoring_enabled %}
+        <div class="notice notice-warning">
+            Monitoring is disabled for this application. Enable monitoring to run integrity scans.
+        </div>
+        {% elif application.baseline_status != 'ready' %}
+        <div class="notice notice-warning">
+            No trusted baseline exists yet. Create a baseline above before running an integrity scan.
+        </div>
+        {% endif %}
+
+        {% if latest_scan %}
+        {% set total_changes = latest_scan.modified_count + latest_scan.added_count + latest_scan.deleted_count %}
+        <div class="meta-list">
+            <div class="meta-item">
+                <div class="meta-label">Latest Scan Status</div>
+                <div class="meta-value">
+                    {% if latest_scan.status == 'failed' %}
+                    <span class="status-pill status-pill-danger">Failed</span>
+                    {% elif latest_scan.status == 'running' %}
+                    <span class="status-pill status-pill-warning">Running</span>
+                    {% elif total_changes > 0 %}
+                    <span class="status-pill status-pill-danger">Changes Detected</span>
+                    {% elif latest_scan.error_count > 0 %}
+                    <span class="status-pill status-pill-warning">Completed with Errors</span>
+                    {% else %}
+                    <span class="status-pill status-pill-success">No Changes</span>
+                    {% endif %}
+                </div>
+            </div>
+            <div class="meta-item">
+                <div class="meta-label">Scan Start Time (UTC)</div>
+                <div class="meta-value mono-cell">{{ latest_scan.started_at | utc }}</div>
+            </div>
+            <div class="meta-item">
+                <div class="meta-label">Scan Completion Time (UTC)</div>
+                <div class="meta-value mono-cell">{{ (latest_scan.completed_at | utc) if latest_scan.completed_at else 'In progress' }}</div>
+            </div>
+            <div class="meta-item">
+                <div class="meta-label">Scan Duration</div>
+                <div class="meta-value mono-cell">{{ latest_scan.duration_ms | duration_ms }}</div>
+            </div>
+        </div>
+
+        <div class="meta-list section-gap-sm">
+            <div class="meta-item">
+                <div class="meta-label">Total Files Checked</div>
+                <div class="meta-value">{{ latest_scan.files_scanned }}</div>
+            </div>
+            <div class="meta-item">
+                <div class="meta-label">Unchanged Files</div>
+                <div class="meta-value">{{ latest_scan.unchanged_count }}</div>
+            </div>
+            <div class="meta-item">
+                <div class="meta-label">Modified Files</div>
+                <div class="meta-value {% if latest_scan.modified_count %}text-warning{% endif %}">{{ latest_scan.modified_count }}</div>
+            </div>
+            <div class="meta-item">
+                <div class="meta-label">Added Files</div>
+                <div class="meta-value {% if latest_scan.added_count %}text-info{% endif %}">{{ latest_scan.added_count }}</div>
+            </div>
+            <div class="meta-item">
+                <div class="meta-label">Deleted Files</div>
+                <div class="meta-value {% if latest_scan.deleted_count %}text-danger{% endif %}">{{ latest_scan.deleted_count }}</div>
+            </div>
+            <div class="meta-item">
+                <div class="meta-label">Excluded Entries</div>
+                <div class="meta-value">{{ latest_scan.excluded_count }}</div>
+            </div>
+            <div class="meta-item">
+                <div class="meta-label">Failed Files</div>
+                <div class="meta-value {% if latest_scan.error_count %}text-danger{% endif %}">{{ latest_scan.error_count }}</div>
+            </div>
+        </div>
+
+        {% if latest_scan.error_summary %}
+        <div class="notice notice-error section-gap-sm">
+            {{ latest_scan.error_summary }}
+        </div>
+        {% endif %}
+
+        {% if latest_scan_details %}
+        <p class="form-help section-gap-sm">
+            Excluded breakdown: {{ latest_scan_details.get('excluded_dirs', 0) }} director{{ 'y' if latest_scan_details.get('excluded_dirs', 0) == 1 else 'ies' }} (contents not traversed),
+            {{ latest_scan_details.get('excluded_files', 0) }} file(s) matching exclusion rules,
+            {{ latest_scan_details.get('skipped_links', 0) }} symbolic link(s) or junction(s) not followed,
+            {{ latest_scan_details.get('oversized_files', 0) }} file(s) above the size limit.
+        </p>
+        {% endif %}
+
+        <h3 class="subsection-title">Detailed Scan Results</h3>
+        {% if latest_scan_results %}
+        <div class="table-wrap">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>Relative File Path</th>
+                        <th>Detection Type</th>
+                        <th>Baseline SHA-256 Hash</th>
+                        <th>Current SHA-256 Hash</th>
+                        <th>Detected (UTC)</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for item in latest_scan_results %}
+                    <tr>
+                        <td class="mono-cell">{{ item.relative_path }}</td>
+                        <td class="nowrap">
+                            {% if item.change_type == 'MODIFIED' %}
+                            <span class="status-pill status-pill-warning">MODIFIED</span>
+                            {% elif item.change_type == 'ADDED' %}
+                            <span class="status-pill status-pill-info">ADDED</span>
+                            {% elif item.change_type == 'DELETED' %}
+                            <span class="status-pill status-pill-danger">DELETED</span>
+                            {% else %}
+                            <span class="status-pill status-pill-muted">{{ item.change_type }}</span>
+                            {% endif %}
+                        </td>
+                        <td class="mono-cell hash-cell">
+                            {% if item.baseline_hash %}
+                            {{ item.baseline_hash }}
+                            {% else %}
+                            <span class="text-muted">Unavailable</span>
+                            {% endif %}
+                        </td>
+                        <td class="mono-cell hash-cell">
+                            {% if item.current_hash %}
+                            {{ item.current_hash }}
+                            {% else %}
+                            <span class="text-muted">Unavailable</span>
+                            {% endif %}
+                        </td>
+                        <td class="mono-cell nowrap">{{ item.detected_at | utc }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <div class="notice notice-success" style="margin-bottom: 0;">
+            No integrity changes detected. All checked files match the trusted SHA-256 baseline.
+        </div>
+        {% endif %}
+
+        {% if latest_scan_details.get('failures') %}
+        <h3 class="subsection-title">Files That Could Not Be Read</h3>
+        <div class="table-wrap">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>Relative Path</th>
+                        <th>Reason</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for failure in latest_scan_details.get('failures') %}
+                    <tr>
+                        <td class="mono-cell">{{ failure.relative_path }}</td>
+                        <td>{{ failure.reason }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% if latest_scan_details.get('failures_truncated') %}
+        <p class="form-help">Only the first 100 failures are listed.</p>
+        {% endif %}
+        {% endif %}
+
+        {% if previous_scans %}
+        <h3 class="subsection-title">Previous Scans</h3>
+        <div class="table-wrap">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>Scan ID</th>
+                        <th>Trigger</th>
+                        <th>Status</th>
+                        <th>Checked</th>
+                        <th>Modified</th>
+                        <th>Added</th>
+                        <th>Deleted</th>
+                        <th>Failed</th>
+                        <th>Completed (UTC)</th>
+                        <th>Duration</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for scan in previous_scans %}
+                    {% set prev_changes = scan.modified_count + scan.added_count + scan.deleted_count %}
+                    <tr>
+                        <td class="mono-cell">#{{ scan.id }}</td>
+                        <td>{{ scan.trigger_type }}</td>
+                        <td class="nowrap">
+                            {% if scan.status == 'failed' %}
+                            <span class="status-pill status-pill-danger">Failed</span>
+                            {% elif prev_changes > 0 %}
+                            <span class="status-pill status-pill-warning">Changes ({{ prev_changes }})</span>
+                            {% else %}
+                            <span class="status-pill status-pill-success">Clean</span>
+                            {% endif %}
+                        </td>
+                        <td>{{ scan.files_scanned }}</td>
+                        <td>{{ scan.modified_count }}</td>
+                        <td>{{ scan.added_count }}</td>
+                        <td>{{ scan.deleted_count }}</td>
+                        <td>{{ scan.error_count }}</td>
+                        <td class="mono-cell nowrap">{{ (scan.completed_at | utc) if scan.completed_at else 'In progress' }}</td>
+                        <td class="mono-cell nowrap">{{ scan.duration_ms | duration_ms }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% endif %}
+
+        {% else %}
+        <div class="empty-state">
+            <p class="empty-state-title">No integrity scans performed yet</p>
+            <p class="empty-state-text">Run an integrity scan to compare the current application directory against the stored trusted baseline.</p>
+        </div>
+        {% endif %}
+    </div>
+</section>
+{% endblock %}

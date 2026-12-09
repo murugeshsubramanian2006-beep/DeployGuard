@@ -1,0 +1,83 @@
+{% extends "base.html" %}
+
+{% block title %}Register Application - DeployGuard{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1 class="page-title">Register Application</h1>
+        <p class="page-subtitle">Specify a local server-side directory path to register for file integrity monitoring.</p>
+    </div>
+    <div class="page-actions">
+        <a href="{{ url_for('applications.list_view') }}" class="btn btn-secondary">Back to Applications</a>
+    </div>
+</div>
+
+<section class="panel form-panel">
+    {% if errors.get('general') %}
+    <div class="notice notice-error" role="alert">
+        {{ errors.get('general') }}
+    </div>
+    {% endif %}
+
+    <form id="register-app-form" method="post" action="{{ url_for('applications.register_view') }}" novalidate>
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+        <div class="form-group">
+            <label for="app-name" class="form-label">Application Name <span class="required-mark">*</span></label>
+            <input
+                type="text"
+                id="app-name"
+                name="name"
+                class="form-input {% if errors.get('name') %}input-error{% endif %}"
+                value="{{ form_data.name }}"
+                maxlength="100"
+                placeholder="My Web Application"
+                required
+            >
+            <div id="app-name-error" class="field-error {% if errors.get('name') %}visible{% endif %}" role="alert">
+                {{ errors.get('name', '') }}
+            </div>
+        </div>
+
+        <div class="form-group">
+            <label for="app-description" class="form-label">Description</label>
+            <textarea
+                id="app-description"
+                name="description"
+                class="form-input form-textarea {% if errors.get('description') %}input-error{% endif %}"
+                rows="3"
+                maxlength="500"
+                placeholder="Main company web application"
+            >{{ form_data.description }}</textarea>
+            <div id="app-description-error" class="field-error {% if errors.get('description') %}visible{% endif %}" role="alert">
+                {{ errors.get('description', '') }}
+            </div>
+        </div>
+
+        <div class="form-group">
+            <label for="app-root-path" class="form-label">Application Directory Path <span class="required-mark">*</span></label>
+            <input
+                type="text"
+                id="app-root-path"
+                name="root_path"
+                class="form-input mono-input {% if errors.get('root_path') %}input-error{% endif %}"
+                value="{{ form_data.root_path }}"
+                placeholder="A:\Projects\MyApplication"
+                required
+            >
+            <p class="form-help">
+                Enter the full local directory path on the host machine (for example, <code>A:\Projects\MyApplication</code>). Drive roots, symbolic links, and critical system directories are rejected.
+            </p>
+            <div id="app-root-path-error" class="field-error {% if errors.get('root_path') %}visible{% endif %}" role="alert">
+                {{ errors.get('root_path', '') }}
+            </div>
+        </div>
+
+        <div class="form-actions">
+            <button type="submit" id="register-app-submit" class="btn btn-primary">Register Application</button>
+            <a href="{{ url_for('applications.list_view') }}" class="btn btn-secondary">Cancel</a>
+        </div>
+    </form>
+</section>
+{% endblock %}

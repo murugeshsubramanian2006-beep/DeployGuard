@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+
+{% block title %}Terms of Service - DeployGuard{% endblock %}
+
+{% block content %}
+<article class="panel legal-document">
+    <div class="panel-header">
+        <h1 class="panel-title">Terms of Service</h1>
+        <p class="panel-subtitle">Operational scope and responsibilities for DeployGuard administrators.</p>
+    </div>
+
+    <h2>1. Authorized Use</h2>
+    <p>DeployGuard is intended strictly for authorized administrators to monitor file integrity within explicitly registered local application directories.</p>
+
+    <h2>2. Security and Review Responsibility</h2>
+    <p>A detected file hash change indicates a modification relative to the stored SHA-256 baseline. Legitimate deployments or configuration updates can also alter hashes. Administrators are responsible for investigating every alert before approving or rejecting baseline updates.</p>
+
+    <h2>3. System Limitations</h2>
+    <p>This version of DeployGuard assumes the local host and its SQLite baseline database remain trusted. It does not provide independent remote verification, automated file restoration, or hardware-backed tamper protection.</p>
+
+    <p style="margin-top: 20px;">
+        <a href="{{ url_for('auth.dashboard') if g.get('user') else url_for('auth.login') }}">Return to DeployGuard</a>
+    </p>
+</article>
+{% endblock %}

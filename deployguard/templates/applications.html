@@ -1,0 +1,129 @@
+{% extends "base.html" %}
+
+{% block title %}Applications - DeployGuard{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1 class="page-title">Registered Applications</h1>
+        <p class="page-subtitle">Manage local application directories enrolled in DeployGuard ({{ total_count }} total).</p>
+    </div>
+    <div class="page-actions">
+        <a href="{{ url_for('applications.register_view') }}" class="btn btn-primary">Register Application</a>
+    </div>
+</div>
+
+<section class="panel">
+    <form method="get" action="{{ url_for('applications.list_view') }}" class="filter-bar" aria-label="Filter registered applications">
+        <div class="filter-group filter-grow">
+            <label for="app-search" class="sr-only">Search applications</label>
+            <input
+                type="text"
+                id="app-search"
+                name="q"
+                class="form-input"
+                value="{{ query }}"
+                placeholder="Search by application name, description, or directory path"
+            >
+        </div>
+        <div class="filter-group">
+            <label for="app-status" class="sr-only">Monitoring status</label>
+            <select id="app-status" name="status" class="form-input">
+                <option value="all" {% if status_filter == 'all' %}selected{% endif %}>All statuses</option>
+                <option value="enabled" {% if status_filter == 'enabled' %}selected{% endif %}>Monitoring Enabled</option>
+                <option value="disabled" {% if status_filter == 'disabled' %}selected{% endif %}>Monitoring Disabled</option>
+            </select>
+        </div>
+        <button type="submit" class="btn btn-secondary">Apply Filter</button>
+        {% if query or status_filter != 'all' %}
+        <a href="{{ url_for('applications.list_view') }}" class="btn btn-secondary">Reset</a>
+        {% endif %}
+    </form>
+
+    {% if applications %}
+    <div class="table-wrap">
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th>Application</th>
+                    <th>Directory Path</th>
+                    <th>Registered (UTC)</th>
+                    <th>Monitoring Status</th>
+                    <th>Baseline</th>
+                    <th class="col-actions">Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for app_item in applications %}
+                <tr>
+                    <td>
+                        <div class="cell-primary">
+                            <a href="{{ url_for('applications.detail_view', app_id=app_item.id) }}" class="table-link">{{ app_item.name }}</a>
+                        </div>
+                        {% if app_item.description %}
+                        <div class="cell-secondary">{{ app_item.description }}</div>
+                        {% endif %}
+                    </td>
+                    <td class="mono-cell">{{ app_item.root_path }}</td>
+                    <td class="mono-cell">{{ app_item.created_at[:19].replace('T', ' ') }}</td>
+                    <td>
+                        {% if app_item.monitoring_enabled %}
+                        <span class="status-pill status-pill-success">Enabled</span>
+                        {% else %}
+                        <span class="status-pill status-pill-muted">Disabled</span>
+                        {% endif %}
+                    </td>
+                    <td>
+                        {% if app_item.baseline_status == 'ready' %}
+                        <span class="status-pill status-pill-success">Created</span>
+                        {% else %}
+                        <span class="status-pill status-pill-muted">Not Created</span>
+                        {% endif %}
+                    </td>
+                    <td class="col-actions">
+                        <div class="action-group">
+                            <a href="{{ url_for('applications.detail_view', app_id=app_item.id) }}" class="btn btn-secondary btn-sm">Details</a>
+                            <form method="post" action="{{ url_for('applications.toggle_monitoring', app_id=app_item.id) }}" class="inline-form">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                <input type="hidden" name="next" value="{{ request.full_path if request.query_string else request.path }}">
+                                <button type="submit" class="btn btn-secondary btn-sm">
+                                    {{ 'Disable' if app_item.monitoring_enabled else 'Enable' }}
+                                </button>
+                            </form>
+                            <form
+                                method="post"
+                                action="{{ url_for('applications.delete_view', app_id=app_item.id) }}"
+                                class="inline-form js-confirm-form"
+                                data-confirm-title="Confirm Application Removal"
+                                data-confirm-message="Remove '{{ app_item.name }}' from DeployGuard?"
+                                data-confirm-detail="{{ app_item.root_path }}"
+                                data-confirm-note="Related database records, including any baseline, will be removed. Local files and folders on your computer will not be deleted."
+                                data-confirm-label="Remove Application"
+                                data-confirm-variant="danger"
+                                data-loading-label="Removing..."
+                            >
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                <button type="submit" class="btn btn-danger btn-sm">Delete</button>
+                            </form>
+                        </div>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% elif total_count > 0 %}
+    <div class="empty-state">
+        <p class="empty-state-title">No matching applications</p>
+        <p class="empty-state-text">No registered applications match the current search or status filter.</p>
+        <a href="{{ url_for('applications.list_view') }}" class="btn btn-secondary">Clear Filters</a>
+    </div>
+    {% else %}
+    <div class="empty-state">
+        <p class="empty-state-title">No applications registered yet</p>
+        <p class="empty-state-text">Register a local application directory to enroll it in DeployGuard monitoring.</p>
+        <a href="{{ url_for('applications.register_view') }}" class="btn btn-primary">Register Application</a>
+    </div>
+    {% endif %}
+</section>
+{% endblock %}

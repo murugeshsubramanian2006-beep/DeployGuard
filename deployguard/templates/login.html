@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+
+{% block title %}Administrator Login - DeployGuard{% endblock %}
+{% block main_class %}auth-centered{% endblock %}
+
+{% block content %}
+<section class="auth-panel" aria-labelledby="login-heading">
+    <div class="auth-header">
+        <div class="brand">
+            <span class="brand-mark">DG</span>
+            <span>DeployGuard</span>
+        </div>
+        <h1 id="login-heading" class="auth-title">Administrator Sign In</h1>
+        <p class="auth-subtitle">File Integrity Monitoring and Unauthorized Modification Detection</p>
+    </div>
+
+    {% if error_message %}
+    <div class="notice notice-error" role="alert">
+        {{ error_message }}
+    </div>
+    {% endif %}
+
+    <form id="login-form" method="post" action="{{ url_for('auth.login', next=next_url) if next_url else url_for('auth.login') }}" novalidate>
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        {% if next_url %}
+        <input type="hidden" name="next" value="{{ next_url }}">
+        {% endif %}
+
+        <div class="form-group">
+            <label for="username" class="form-label">Administrator Username</label>
+            <input
+                type="text"
+                id="username"
+                name="username"
+                class="form-input"
+                value="{{ username_value }}"
+                autocomplete="username"
+                required
+                autofocus
+            >
+            <div id="username-error" class="field-error" role="alert"></div>
+        </div>
+
+        <div class="form-group">
+            <label for="password" class="form-label">Password</label>
+            <input
+                type="password"
+                id="password"
+                name="password"
+                class="form-input"
+                autocomplete="current-password"
+                required
+            >
+            <div id="password-error" class="field-error" role="alert"></div>
+        </div>
+
+        <button type="submit" id="login-submit" class="btn btn-primary btn-block">Sign In</button>
+
+        <p class="form-meta">
+            Restricted access. Public account registration is disabled. Administrator accounts are provisioned by the system operator.
+        </p>
+    </form>
+</section>
+{% endblock %}

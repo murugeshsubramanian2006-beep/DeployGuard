@@ -1,0 +1,83 @@
+{% extends "base.html" %}
+
+{% block title %}Baseline Files - {{ application.name }} - DeployGuard{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1 class="page-title">Baseline Files</h1>
+        <p class="page-subtitle">Trusted SHA-256 inventory for {{ application.name }} ({{ total }} matching record{{ '' if total == 1 else 's' }}).</p>
+    </div>
+    <div class="page-actions">
+        <a href="{{ url_for('applications.detail_view', app_id=application.id) }}" class="btn btn-secondary">Back to Application</a>
+    </div>
+</div>
+
+<section class="panel">
+    {% if application.baseline_status != 'ready' %}
+    <div class="empty-state">
+        <p class="empty-state-title">No baseline created</p>
+        <p class="empty-state-text">A trusted baseline has not been created for this application yet.</p>
+        <a href="{{ url_for('applications.detail_view', app_id=application.id) }}" class="btn btn-primary">Open Application Details</a>
+    </div>
+    {% else %}
+    <form method="get" action="{{ url_for('applications.baseline_files_view', app_id=application.id) }}" class="filter-bar" aria-label="Search baseline files">
+        <div class="filter-group filter-grow">
+            <label for="baseline-search" class="sr-only">Search baseline files</label>
+            <input type="text" id="baseline-search" name="q" class="form-input" value="{{ query }}" maxlength="200" placeholder="Search by relative path or SHA-256 hash">
+        </div>
+        <button type="submit" class="btn btn-secondary">Search</button>
+        {% if query %}
+        <a href="{{ url_for('applications.baseline_files_view', app_id=application.id) }}" class="btn btn-secondary">Reset</a>
+        {% endif %}
+    </form>
+
+    {% if files %}
+    <div class="table-wrap">
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th>Relative Path</th>
+                    <th>SHA-256 Hash</th>
+                    <th>Size</th>
+                    <th>Baseline Timestamp (UTC)</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for file in files %}
+                <tr>
+                    <td class="mono-cell">{{ file.relative_path }}</td>
+                    <td class="mono-cell hash-cell">{{ file.sha256_hash }}</td>
+                    <td class="nowrap" title="{{ file.file_size }} bytes">{{ file.file_size | filesize }}</td>
+                    <td class="mono-cell nowrap">{{ file.updated_at | utc }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+
+    {% if total_pages > 1 %}
+    <nav class="pagination" aria-label="Baseline file pages">
+        {% if page > 1 %}
+        <a class="btn btn-secondary btn-sm" href="{{ url_for('applications.baseline_files_view', app_id=application.id, q=query, page=page - 1) }}">Previous</a>
+        {% endif %}
+        <span class="pagination-info">Page {{ page }} of {{ total_pages }}</span>
+        {% if page < total_pages %}
+        <a class="btn btn-secondary btn-sm" href="{{ url_for('applications.baseline_files_view', app_id=application.id, q=query, page=page + 1) }}">Next</a>
+        {% endif %}
+    </nav>
+    {% endif %}
+    {% elif query %}
+    <div class="empty-state">
+        <p class="empty-state-title">No matching files</p>
+        <p class="empty-state-text">No baseline records match the current search.</p>
+    </div>
+    {% else %}
+    <div class="empty-state">
+        <p class="empty-state-title">Baseline contains no files</p>
+        <p class="empty-state-text">The baseline was created, but no eligible files were found in the registered directory.</p>
+    </div>
+    {% endif %}
+    {% endif %}
+</section>
+{% endblock %}

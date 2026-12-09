@@ -1,0 +1,285 @@
+{% extends "base.html" %}
+
+{% block title %}Dashboard - DeployGuard{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1 class="page-title">Security Operations Dashboard</h1>
+        <p class="page-subtitle">Registered applications, integrity monitoring status, and active security alerts.</p>
+    </div>
+    <div class="page-actions">
+        <a href="{{ url_for('alerts.list_view') }}" class="btn btn-secondary">View Alerts</a>
+        <a href="{{ url_for('applications.register_view') }}" class="btn btn-primary">Register Application</a>
+        <a href="{{ url_for('applications.list_view') }}" class="btn btn-secondary">Manage Applications</a>
+    </div>
+</div>
+
+<section class="panel" aria-label="Summary metrics">
+    <div class="meta-list">
+        <div class="meta-item">
+            <div class="meta-label">Total Registered Applications</div>
+            <div class="meta-value">{{ app_counts.total }}</div>
+        </div>
+        <div class="meta-item">
+            <div class="meta-label">Monitoring Enabled</div>
+            <div class="meta-value">{{ app_counts.enabled }}</div>
+        </div>
+        <div class="meta-item">
+            <div class="meta-label">Monitoring Disabled</div>
+            <div class="meta-value">{{ app_counts.disabled }}</div>
+        </div>
+        <div class="meta-item">
+            <div class="meta-label">Applications in Containment</div>
+            <div class="meta-value {% if app_counts.in_containment %}text-danger{% endif %}">{{ app_counts.in_containment }}</div>
+        </div>
+        <div class="meta-item">
+            <div class="meta-label">Signed-In Administrator</div>
+            <div class="meta-value">{{ g.user.username }}</div>
+        </div>
+    </div>
+
+    <div class="meta-list section-gap-sm" aria-label="Security alert summary">
+        <div class="meta-item">
+            <div class="meta-label">Total Open Alerts</div>
+            <div class="meta-value {% if alert_counts.open_total %}text-warning{% endif %}">{{ alert_counts.open_total }}</div>
+        </div>
+        <div class="meta-item">
+            <div class="meta-label">High-Severity Open Alerts</div>
+            <div class="meta-value {% if alert_counts.high_open %}text-danger{% endif %}">{{ alert_counts.high_open }}</div>
+        </div>
+        <div class="meta-item">
+            <div class="meta-label">Under Investigation</div>
+            <div class="meta-value {% if alert_counts.investigating %}text-info{% endif %}">{{ alert_counts.investigating }}</div>
+        </div>
+        <div class="meta-item">
+            <div class="meta-label">Total Recorded Alerts</div>
+            <div class="meta-value">{{ alert_counts.total }}</div>
+        </div>
+    </div>
+</section>
+
+<section class="panel section-gap" aria-labelledby="auto-monitoring-heading">
+    <div class="panel-header panel-header-row">
+        <div>
+            <h2 id="auto-monitoring-heading" class="panel-title">Automated Periodic Monitoring</h2>
+            <p class="panel-subtitle">Scheduled read-only SHA-256 integrity checks across eligible applications (enabled + trusted baseline).</p>
+        </div>
+        <div>
+            {% if monitoring.auto_monitoring_enabled %}
+            <span class="status-pill status-pill-success">Automatic Scanning Enabled</span>
+            {% else %}
+            <span class="status-pill status-pill-muted">Automatic Scanning Disabled</span>
+            {% endif %}
+        </div>
+    </div>
+
+    <div class="meta-list">
+        <div class="meta-item">
+            <div class="meta-label">Configured Scan Interval</div>
+            <div class="meta-value mono-cell">
+                {{ monitoring.scan_interval_seconds }}s
+                {% if monitoring.scan_interval_seconds >= 60 %}
+                ({{ (monitoring.scan_interval_seconds / 60) | round(1) }} min)
+                {% endif %}
+            </div>
+        </div>
+        <div class="meta-item">
+            <div class="meta-label">Last Scheduled Scan (UTC)</div>
+            <div class="meta-value mono-cell">
+                {% if monitoring.last_scheduled_scan %}
+                {{ (monitoring.last_scheduled_scan.completed_at or monitoring.last_scheduled_scan.started_at) | utc }}
+                {% else %}
+                No scheduled scans yet
+                {% endif %}
+            </div>
+        </div>
+        <div class="meta-item">
+            <div class="meta-label">Next Scheduled Scan (UTC)</div>
+            <div class="meta-value mono-cell">
+                {% if monitoring.auto_monitoring_enabled and monitoring.scheduler_running and monitoring.next_run_at %}
+                {{ monitoring.next_run_at | utc }}
+                {% elif not monitoring.auto_monitoring_enabled %}
+                Paused (disabled)
+                {% else %}
+                Not active in this process
+                {% endif %}
+            </div>
+        </div>
+        <div class="meta-item">
+            <div class="meta-label">Latest Scan Result</div>
+            <div class="meta-value">
+                {% if monitoring.latest_scan %}
+                {% set ls = monitoring.latest_scan %}
+                {% set ls_changes = ls.modified_count + ls.added_count + ls.deleted_count %}
+                <a href="{{ url_for('applications.detail_view', app_id=ls.application_id) }}" class="table-link">{{ ls.application_name }}</a>
+                ({{ ls.trigger_type }}:
+                {% if ls.status == 'failed' %}
+                Failed
+                {% elif ls_changes > 0 %}
+                {{ ls_changes }} change{{ '' if ls_changes == 1 else 's' }}
+                {% else %}
+                No changes
+                {% endif %})
+                {% else %}
+                No scans recorded
+                {% endif %}
+            </div>
+        </div>
+        <div class="meta-item">
+            <div class="meta-label">Alerts Linked to Latest Scan</div>
+            <div class="meta-value mono-cell">{{ monitoring.latest_scan_alert_count }}</div>
+        </div>
+    </div>
+
+    <form method="post" action="{{ url_for('auth.update_monitoring_settings') }}" class="filter-bar section-gap-sm" aria-label="Configure automated periodic monitoring">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="filter-group">
+            <label for="auto-monitoring-select" class="form-label">Automatic Monitoring</label>
+            <select id="auto-monitoring-select" name="auto_monitoring_enabled" class="form-input">
+                <option value="true" {% if monitoring.auto_monitoring_enabled %}selected{% endif %}>Enabled</option>
+                <option value="false" {% if not monitoring.auto_monitoring_enabled %}selected{% endif %}>Disabled</option>
+            </select>
+        </div>
+        <div class="filter-group">
+            <label for="scan-interval-input" class="form-label">Scan Interval (seconds, {{ monitoring.min_interval }}&ndash;{{ monitoring.max_interval }})</label>
+            <input
+                type="number"
+                id="scan-interval-input"
+                name="scan_interval_seconds"
+                class="form-input mono-input"
+                min="{{ monitoring.min_interval }}"
+                max="{{ monitoring.max_interval }}"
+                step="1"
+                required
+                value="{{ monitoring.scan_interval_seconds }}"
+            >
+        </div>
+        <div class="filter-group" style="align-self: flex-end;">
+            <button type="submit" class="btn btn-primary">Save Schedule Settings</button>
+        </div>
+    </form>
+</section>
+
+<section class="panel section-gap" aria-labelledby="recent-alerts-heading">
+    <div class="panel-header panel-header-row">
+        <div>
+            <h2 id="recent-alerts-heading" class="panel-title">Recently Detected Alerts</h2>
+            <p class="panel-subtitle">Most recent integrity alerts generated from verified scans.</p>
+        </div>
+        <a href="{{ url_for('alerts.list_view') }}" class="btn btn-secondary btn-sm">View All Alerts</a>
+    </div>
+
+    {% if recent_alerts %}
+    <div class="table-wrap">
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th>Alert</th>
+                    <th>Application</th>
+                    <th>File Path</th>
+                    <th>Type</th>
+                    <th>Severity</th>
+                    <th>Status</th>
+                    <th>Last Detected (UTC)</th>
+                    <th class="col-actions">Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for item in recent_alerts %}
+                <tr>
+                    <td class="mono-cell">#{{ item.id }}</td>
+                    <td>{{ item.application_name }}</td>
+                    <td class="mono-cell">{{ item.relative_path }}</td>
+                    <td class="nowrap">
+                        <span class="status-pill {% if item.change_type == 'MODIFIED' %}status-pill-warning{% elif item.change_type == 'ADDED' %}status-pill-info{% else %}status-pill-danger{% endif %}">
+                            {{ item.change_type }}
+                        </span>
+                    </td>
+                    <td class="nowrap">
+                        <span class="status-pill {% if item.severity == 'HIGH' %}status-pill-danger{% elif item.severity == 'MEDIUM' %}status-pill-warning{% else %}status-pill-muted{% endif %}">
+                            {{ item.severity }}
+                        </span>
+                    </td>
+                    <td class="nowrap">
+                        <span class="status-pill {% if item.status == 'OPEN' %}status-pill-danger{% elif item.status == 'INVESTIGATING' %}status-pill-info{% elif item.status == 'RESOLVED' %}status-pill-success{% else %}status-pill-muted{% endif %}">
+                            {{ item.status }}
+                        </span>
+                    </td>
+                    <td class="mono-cell nowrap">{{ item.last_seen_at | utc }}</td>
+                    <td class="col-actions">
+                        <a href="{{ url_for('alerts.detail_view', alert_id=item.id) }}" class="btn btn-secondary btn-sm">Inspect</a>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <div class="empty-state">
+        <p class="empty-state-title">No security alerts detected</p>
+        <p class="empty-state-text">Alerts appear here automatically when an integrity scan detects modified, added, or deleted files.</p>
+    </div>
+    {% endif %}
+</section>
+
+<section class="panel" style="margin-top: 20px;" aria-labelledby="recent-apps-heading">
+    <div class="panel-header panel-header-row">
+        <div>
+            <h2 id="recent-apps-heading" class="panel-title">Registered Applications</h2>
+            <p class="panel-subtitle">Most recently registered local application directories.</p>
+        </div>
+        <a href="{{ url_for('applications.list_view') }}" class="btn btn-secondary btn-sm">View All</a>
+    </div>
+
+    {% if recent_apps %}
+    <div class="table-wrap">
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th>Application</th>
+                    <th>Directory Path</th>
+                    <th>Monitoring Status</th>
+                    <th>Registered (UTC)</th>
+                    <th class="col-actions">Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for app_item in recent_apps %}
+                <tr>
+                    <td>
+                        <a href="{{ url_for('applications.detail_view', app_id=app_item.id) }}" class="table-link">{{ app_item.name }}</a>
+                    </td>
+                    <td class="mono-cell">{{ app_item.root_path }}</td>
+                    <td>
+                        {% if app_item.monitoring_enabled %}
+                        <span class="status-pill status-pill-success">Enabled</span>
+                        {% else %}
+                        <span class="status-pill status-pill-muted">Disabled</span>
+                        {% endif %}
+                        {% if app_item.containment_active %}
+                        <span class="status-pill status-pill-danger">Contained</span>
+                        {% endif %}
+                    </td>
+                    <td class="mono-cell">{{ app_item.created_at[:19].replace('T', ' ') }}</td>
+                    <td class="col-actions">
+                        <a href="{{ url_for('applications.detail_view', app_id=app_item.id) }}" class="btn btn-secondary btn-sm">Details</a>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <div class="empty-state">
+        <p class="empty-state-title">No applications registered</p>
+        <p class="empty-state-text">Register a local application directory to prepare it for file integrity monitoring.</p>
+        <a href="{{ url_for('applications.register_view') }}" class="btn btn-primary">Register First Application</a>
+    </div>
+    {% endif %}
+
+    <div class="notice" style="margin-top: 18px; margin-bottom: 0;">
+        Only verified SQLite records are displayed above. Severity reflects investigation priority and is not proof of an attack.
+    </div>
+</section>
+{% endblock %}

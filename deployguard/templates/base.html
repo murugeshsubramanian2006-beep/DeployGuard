@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}DeployGuard{% endblock %}</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+    <div class="app-shell">
+        {% if g.get('user') %}
+        <header class="topbar">
+            <a class="brand" href="{{ url_for('auth.dashboard') }}">
+                <span class="brand-mark">DG</span>
+                <span>DeployGuard</span>
+            </a>
+            <nav class="topbar-nav" aria-label="Primary navigation">
+                <a class="nav-link {% if request.endpoint == 'auth.dashboard' %}active{% endif %}" href="{{ url_for('auth.dashboard') }}">Dashboard</a>
+                <a class="nav-link {% if request.blueprint == 'applications' %}active{% endif %}" href="{{ url_for('applications.list_view') }}">Applications</a>
+                <a class="nav-link {% if request.blueprint == 'alerts' %}active{% endif %}" href="{{ url_for('alerts.list_view') }}">Alerts</a>
+            </nav>
+            <div class="topbar-user">
+                <span class="user-badge">Admin: <strong>{{ g.user.username }}</strong></span>
+                <form method="post" action="{{ url_for('auth.logout') }}">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <button type="submit" class="btn btn-secondary">Sign Out</button>
+                </form>
+            </div>
+        </header>
+        {% endif %}
+
+        <main class="main-content {% block main_class %}{% endblock %}">
+            {% with messages = get_flashed_messages(with_categories=true) %}
+                {% if messages %}
+                    <div class="flash-region" role="status" aria-live="polite">
+                        {% for category, message in messages %}
+                            <div class="notice notice-{{ 'error' if category == 'error' else ('warning' if category == 'warning' else 'success') }}">
+                                {{ message }}
+                            </div>
+                        {% endfor %}
+                    </div>
+                {% endif %}
+            {% endwith %}
+
+            {% block content %}{% endblock %}
+        </main>
+
+        {% if g.get('user') %}
+        <div id="confirm-modal" class="modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="confirm-modal-title">
+            <div class="modal-box">
+                <div class="panel-header">
+                    <h2 id="confirm-modal-title" class="panel-title">Confirm Action</h2>
+                </div>
+                <p class="modal-text" id="confirm-modal-message"></p>
+                <p class="modal-path mono-cell" id="confirm-modal-detail" hidden></p>
+                <p class="modal-note" id="confirm-modal-note" hidden></p>
+                <div class="modal-actions">
+                    <button type="button" id="confirm-modal-cancel" class="btn btn-secondary">Cancel</button>
+                    <button type="button" id="confirm-modal-confirm" class="btn btn-primary">Confirm</button>
+                </div>
+            </div>
+        </div>
+        {% endif %}
+
+        <footer class="footer">
+            <span>DeployGuard File Integrity Monitoring System</span>
+            <div class="footer-links">
+                <a href="{{ url_for('legal.terms') }}">Terms of Service</a>
+                <a href="{{ url_for('legal.privacy') }}">Privacy Policy</a>
+            </div>
+        </footer>
+    </div>
+    <script src="{{ url_for('static', filename='js/main.js') }}"></script>
+</body>
+</html>

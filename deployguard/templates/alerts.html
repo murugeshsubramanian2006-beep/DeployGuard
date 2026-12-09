@@ -1,0 +1,173 @@
+{% extends "base.html" %}
+
+{% block title %}Security Alerts - DeployGuard{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1 class="page-title">Security Alerts</h1>
+        <p class="page-subtitle">Review, investigate, and classify file integrity changes detected by scans ({{ counts.total }} total).</p>
+    </div>
+    <div class="page-actions">
+        <a href="{{ url_for('auth.dashboard') }}" class="btn btn-secondary">Dashboard</a>
+        <a href="{{ url_for('applications.list_view') }}" class="btn btn-secondary">Applications</a>
+    </div>
+</div>
+
+<section class="panel" aria-label="Alert summary counts">
+    <div class="meta-list">
+        <div class="meta-item">
+            <div class="meta-label">Open Alerts</div>
+            <div class="meta-value {% if counts.open_total %}text-warning{% endif %}">{{ counts.open_total }}</div>
+        </div>
+        <div class="meta-item">
+            <div class="meta-label">High-Severity Open</div>
+            <div class="meta-value {% if counts.high_open %}text-danger{% endif %}">{{ counts.high_open }}</div>
+        </div>
+        <div class="meta-item">
+            <div class="meta-label">Investigating</div>
+            <div class="meta-value {% if counts.investigating %}text-info{% endif %}">{{ counts.investigating }}</div>
+        </div>
+        <div class="meta-item">
+            <div class="meta-label">Resolved / Rejected</div>
+            <div class="meta-value">{{ counts.resolved }} / {{ counts.rejected }}</div>
+        </div>
+    </div>
+</section>
+
+<section class="panel section-gap" aria-label="Alert filters and listing">
+    <form method="get" action="{{ url_for('alerts.list_view') }}" class="filter-bar" aria-label="Filter security alerts">
+        {% if app_id %}
+        <input type="hidden" name="app_id" value="{{ app_id }}">
+        {% endif %}
+        <div class="filter-group filter-grow">
+            <label for="alert-search" class="sr-only">Search alerts</label>
+            <input
+                type="text"
+                id="alert-search"
+                name="q"
+                class="form-input"
+                value="{{ query }}"
+                placeholder="Search by application name or relative file path"
+            >
+        </div>
+        <div class="filter-group">
+            <label for="alert-status" class="sr-only">Alert status</label>
+            <select id="alert-status" name="status" class="form-input">
+                <option value="all" {% if status_filter == 'all' %}selected{% endif %}>All statuses</option>
+                {% for st in valid_statuses %}
+                <option value="{{ st }}" {% if status_filter == st %}selected{% endif %}>{{ st }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="filter-group">
+            <label for="alert-severity" class="sr-only">Alert severity</label>
+            <select id="alert-severity" name="severity" class="form-input">
+                <option value="all" {% if severity_filter == 'all' %}selected{% endif %}>All severities</option>
+                {% for sev in valid_severities %}
+                <option value="{{ sev }}" {% if severity_filter == sev %}selected{% endif %}>{{ sev }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="filter-group">
+            <label for="alert-type" class="sr-only">Detection type</label>
+            <select id="alert-type" name="type" class="form-input">
+                <option value="all" {% if type_filter == 'all' %}selected{% endif %}>All detection types</option>
+                {% for dt in valid_types %}
+                <option value="{{ dt }}" {% if type_filter == dt %}selected{% endif %}>{{ dt }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <button type="submit" class="btn btn-secondary">Apply Filter</button>
+        {% if query or status_filter != 'all' or severity_filter != 'all' or type_filter != 'all' or app_id %}
+        <a href="{{ url_for('alerts.list_view') }}" class="btn btn-secondary">Reset</a>
+        {% endif %}
+    </form>
+
+    <div class="notice section-gap-sm">
+        Severity (HIGH / MEDIUM / LOW) indicates investigation priority only — it is not proof that an attack occurred. Resolving or rejecting an alert never modifies the trusted baseline.
+    </div>
+
+    {% if alerts %}
+    <div class="table-wrap">
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th>ID</th>
+                    <th>Application</th>
+                    <th>Relative File Path</th>
+                    <th>Detection Type</th>
+                    <th>Severity</th>
+                    <th>Status</th>
+                    <th>First Detected (UTC)</th>
+                    <th>Last Detected (UTC)</th>
+                    <th>Count</th>
+                    <th class="col-actions">Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for item in alerts %}
+                <tr>
+                    <td class="mono-cell">#{{ item.id }}</td>
+                    <td>
+                        <a href="{{ url_for('applications.detail_view', app_id=item.application_id) }}" class="table-link">{{ item.application_name }}</a>
+                    </td>
+                    <td class="mono-cell">{{ item.relative_path }}</td>
+                    <td class="nowrap">
+                        <span class="status-pill {% if item.change_type == 'MODIFIED' %}status-pill-warning{% elif item.change_type == 'ADDED' %}status-pill-info{% else %}status-pill-danger{% endif %}">
+                            {{ item.change_type }}
+                        </span>
+                    </td>
+                    <td class="nowrap">
+                        <span class="status-pill {% if item.severity == 'HIGH' %}status-pill-danger{% elif item.severity == 'MEDIUM' %}status-pill-warning{% else %}status-pill-muted{% endif %}">
+                            {{ item.severity }}
+                        </span>
+                    </td>
+                    <td class="nowrap">
+                        <span class="status-pill {% if item.status == 'OPEN' %}status-pill-danger{% elif item.status == 'INVESTIGATING' %}status-pill-info{% elif item.status in ('RESOLVED', 'APPROVED') %}status-pill-success{% else %}status-pill-muted{% endif %}">
+                            {{ item.status }}
+                        </span>
+                    </td>
+                    <td class="mono-cell nowrap">{{ item.detected_at | utc }}</td>
+                    <td class="mono-cell nowrap">{{ item.last_seen_at | utc }}</td>
+                    <td class="mono-cell">{{ item.detection_count }}</td>
+                    <td class="col-actions">
+                        <a href="{{ url_for('alerts.detail_view', alert_id=item.id) }}" class="btn btn-secondary btn-sm">Details</a>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+
+    {% if total_pages > 1 %}
+    <div class="pagination" role="navigation" aria-label="Alerts pagination">
+        <span class="pagination-info">Page {{ page }} of {{ total_pages }} ({{ total }} matching alert{{ '' if total == 1 else 's' }})</span>
+        {% if page > 1 %}
+        <a
+            href="{{ url_for('alerts.list_view', q=query, status=status_filter, severity=severity_filter, type=type_filter, app_id=app_id or '', page=page - 1) }}"
+            class="btn btn-secondary btn-sm"
+        >Previous</a>
+        {% endif %}
+        {% if page < total_pages %}
+        <a
+            href="{{ url_for('alerts.list_view', q=query, status=status_filter, severity=severity_filter, type=type_filter, app_id=app_id or '', page=page + 1) }}"
+            class="btn btn-secondary btn-sm"
+        >Next</a>
+        {% endif %}
+    </div>
+    {% endif %}
+    {% else %}
+    <div class="empty-state">
+        <p class="empty-state-title">No alerts found</p>
+        <p class="empty-state-text">
+            {% if query or status_filter != 'all' or severity_filter != 'all' or type_filter != 'all' or app_id %}
+            No alerts match the selected filters. Try resetting the filter criteria.
+            {% else %}
+            No file integrity alerts have been generated yet. Run an integrity scan on a registered application to detect changes.
+            {% endif %}
+        </p>
+    </div>
+    {% endif %}
+</section>
+{% endblock %}

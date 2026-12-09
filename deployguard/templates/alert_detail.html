@@ -1,0 +1,296 @@
+{% extends "base.html" %}
+
+{% block title %}Alert #{{ alert.id }} - DeployGuard{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div>
+        <h1 class="page-title">Security Alert #{{ alert.id }}</h1>
+        <p class="page-subtitle">
+            {{ alert.application_name }} &mdash; <span class="mono-cell">{{ alert.relative_path }}</span>
+        </p>
+    </div>
+    <div class="page-actions">
+        <a href="{{ url_for('alerts.list_view') }}" class="btn btn-secondary">Back to Alerts</a>
+        <a href="{{ url_for('applications.detail_view', app_id=alert.application_id) }}" class="btn btn-secondary">View Application</a>
+    </div>
+</div>
+
+<section class="panel" aria-labelledby="alert-overview-heading">
+    <div class="panel-header">
+        <h2 id="alert-overview-heading" class="panel-title">Alert Overview</h2>
+        <p class="panel-subtitle">Severity represents investigation priority only and is not proof that an attack occurred.</p>
+    </div>
+
+    <div class="meta-list">
+        <div class="meta-item">
+            <div class="meta-label">Alert Status</div>
+            <div class="meta-value">
+                <span class="status-pill {% if alert.status == 'OPEN' %}status-pill-danger{% elif alert.status == 'INVESTIGATING' %}status-pill-info{% elif alert.status in ('RESOLVED', 'APPROVED') %}status-pill-success{% else %}status-pill-muted{% endif %}">
+                    {{ alert.status }}
+                </span>
+            </div>
+        </div>
+        <div class="meta-item">
+            <div class="meta-label">Detection Type</div>
+            <div class="meta-value">
+                <span class="status-pill {% if alert.change_type == 'MODIFIED' %}status-pill-warning{% elif alert.change_type == 'ADDED' %}status-pill-info{% else %}status-pill-danger{% endif %}">
+                    {{ alert.change_type }}
+                </span>
+            </div>
+        </div>
+        <div class="meta-item">
+            <div class="meta-label">Severity (Priority)</div>
+            <div class="meta-value">
+                <span class="status-pill {% if alert.severity == 'HIGH' %}status-pill-danger{% elif alert.severity == 'MEDIUM' %}status-pill-warning{% else %}status-pill-muted{% endif %}">
+                    {{ alert.severity }}
+                </span>
+            </div>
+        </div>
+        <div class="meta-item">
+            <div class="meta-label">Detection Count</div>
+            <div class="meta-value mono-cell">{{ alert.detection_count }}</div>
+        </div>
+        <div class="meta-item">
+            <div class="meta-label">First Detected (UTC)</div>
+            <div class="meta-value mono-cell">{{ alert.detected_at | utc }}</div>
+        </div>
+        <div class="meta-item">
+            <div class="meta-label">Last Detected (UTC)</div>
+            <div class="meta-value mono-cell">{{ alert.last_seen_at | utc }}</div>
+        </div>
+        <div class="meta-item">
+            <div class="meta-label">Last Status Update</div>
+            <div class="meta-value mono-cell">
+                {% if alert.status_updated_at %}
+                {{ alert.status_updated_at | utc }}{% if alert.status_updated_by_username %} ({{ alert.status_updated_by_username }}){% endif %}
+                {% else %}
+                Not yet updated
+                {% endif %}
+            </div>
+        </div>
+        <div class="meta-item">
+            <div class="meta-label">Associated Scan</div>
+            <div class="meta-value mono-cell">
+                {% if scan %}
+                #{{ scan.id }} ({{ scan.trigger_type }}, {{ scan.duration_ms | duration_ms }})
+                {% elif alert.scan_id %}
+                #{{ alert.scan_id }}
+                {% else %}
+                Unavailable
+                {% endif %}
+            </div>
+        </div>
+    </div>
+
+    <div class="detail-row">
+        <div class="meta-label">Relative File Path</div>
+        <div class="detail-path mono-cell">{{ alert.relative_path }}</div>
+    </div>
+
+    <div class="detail-row">
+        <div class="meta-label">Baseline SHA-256 Hash</div>
+        <div class="detail-path mono-cell">
+            {% if alert.previous_hash %}
+            {{ alert.previous_hash }}
+            {% else %}
+            <span class="text-muted">Unavailable</span>
+            {% endif %}
+        </div>
+    </div>
+
+    <div class="detail-row">
+        <div class="meta-label">Current SHA-256 Hash</div>
+        <div class="detail-path mono-cell">
+            {% if alert.current_hash %}
+            {{ alert.current_hash }}
+            {% else %}
+            <span class="text-muted">Unavailable</span>
+            {% endif %}
+        </div>
+    </div>
+</section>
+
+<section class="panel section-gap" aria-labelledby="alert-actions-heading">
+    <div class="panel-header">
+        <h2 id="alert-actions-heading" class="panel-title">Administrator Actions</h2>
+        <p class="panel-subtitle">Approve legitimate changes to update only this file's trusted baseline after live verification, or reject/resolve without modifying the baseline.</p>
+    </div>
+
+    {% if allowed_next %}
+    <div id="alert-action-loading" class="skeleton-block" hidden aria-live="polite" aria-busy="true">
+        <p class="skeleton-caption">Verifying file state, updating decision, and recording audit history...</p>
+        <div class="skeleton skeleton-row"></div>
+    </div>
+
+    <div id="alert-action-controls" class="page-actions">
+        {% if 'INVESTIGATING' in allowed_next %}
+        <form method="post" action="{{ url_for('alerts.update_status_view', alert_id=alert.id) }}" class="inline-form">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="application_id" value="{{ alert.application_id }}">
+            <input type="hidden" name="status" value="INVESTIGATING">
+            <button type="submit" class="btn btn-secondary">Start Investigation</button>
+        </form>
+        {% endif %}
+
+        {% if alert.status in ('OPEN', 'INVESTIGATING') %}
+        <form
+            method="post"
+            action="{{ url_for('alerts.approve_view', alert_id=alert.id) }}"
+            class="inline-form js-confirm-form"
+            data-confirm-title="Approve Legitimate Change"
+            data-confirm-message="Approve Alert #{{ alert.id }} ({{ alert.relative_path }}) and update ONLY this file's trusted baseline entry?"
+            data-confirm-detail="{{ alert.change_type }} — {{ alert.application_name }}"
+            data-confirm-note="DeployGuard will verify the live file state on disk before updating the baseline. If the file changed again after detection, approval will be rejected until a fresh scan runs. Containment will not be released automatically."
+            data-confirm-label="Approve Change"
+            data-confirm-variant="primary"
+            data-loading-label="Verifying and approving..."
+            data-loading-show="alert-action-loading"
+            data-loading-hide="alert-action-controls"
+        >
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="application_id" value="{{ alert.application_id }}">
+            <button type="submit" id="approve-alert-btn" class="btn btn-primary">Approve Legitimate Change</button>
+        </form>
+        {% endif %}
+
+        {% if 'RESOLVED' in allowed_next %}
+        <form
+            method="post"
+            action="{{ url_for('alerts.update_status_view', alert_id=alert.id) }}"
+            class="inline-form js-confirm-form"
+            data-confirm-title="Resolve Security Alert"
+            data-confirm-message="Mark Alert #{{ alert.id }} ({{ alert.relative_path }}) as RESOLVED?"
+            data-confirm-detail="{{ alert.change_type }} — {{ alert.application_name }}"
+            data-confirm-note="Resolving this alert closes the investigation in history. It will NOT automatically update or replace the trusted SHA-256 baseline."
+            data-confirm-label="Resolve Alert"
+            data-confirm-variant="primary"
+            data-loading-label="Resolving..."
+            data-loading-show="alert-action-loading"
+            data-loading-hide="alert-action-controls"
+        >
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="application_id" value="{{ alert.application_id }}">
+            <input type="hidden" name="status" value="RESOLVED">
+            <button type="submit" class="btn btn-secondary">Resolve Alert</button>
+        </form>
+        {% endif %}
+
+        {% if 'REJECTED' in allowed_next %}
+        <form
+            method="post"
+            action="{{ url_for('alerts.update_status_view', alert_id=alert.id) }}"
+            class="inline-form js-confirm-form"
+            data-confirm-title="Reject Security Alert"
+            data-confirm-message="Mark Alert #{{ alert.id }} ({{ alert.relative_path }}) as REJECTED?"
+            data-confirm-detail="{{ alert.change_type }} — {{ alert.application_name }}"
+            data-confirm-note="Rejecting marks this alert as a false positive or non-actionable event while keeping it in history. It will NOT alter the trusted baseline or application files."
+            data-confirm-label="Reject Alert"
+            data-confirm-variant="danger"
+            data-loading-label="Rejecting..."
+            data-loading-show="alert-action-loading"
+            data-loading-hide="alert-action-controls"
+        >
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="application_id" value="{{ alert.application_id }}">
+            <input type="hidden" name="status" value="REJECTED">
+            <button type="submit" class="btn btn-danger">Reject Alert</button>
+        </form>
+        {% endif %}
+    </div>
+    {% else %}
+    <div class="notice" style="margin-bottom: 0;">
+        This alert is <strong>{{ alert.status }}</strong> and preserved in history. No further status transitions are permitted.
+    </div>
+    {% endif %}
+</section>
+
+<section class="panel section-gap" aria-labelledby="alert-notes-heading">
+    <div class="panel-header">
+        <h2 id="alert-notes-heading" class="panel-title">Investigation Notes</h2>
+        <p class="panel-subtitle">Record findings, deployment verification details, or incident context.</p>
+    </div>
+
+    <form method="post" action="{{ url_for('alerts.add_note_view', alert_id=alert.id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="form-group">
+            <label for="investigation-note" class="form-label">Add Investigation Note</label>
+            <textarea
+                id="investigation-note"
+                name="note"
+                rows="3"
+                class="form-input"
+                maxlength="2000"
+                required
+                placeholder="Enter investigation observations, change ticket reference, or conclusion..."
+            ></textarea>
+        </div>
+        <button type="submit" class="btn btn-primary btn-sm">Save Note</button>
+    </form>
+
+    {% if notes %}
+    <div class="table-wrap section-gap-sm">
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th>Timestamp (UTC)</th>
+                    <th>Administrator</th>
+                    <th>Note</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for n in notes %}
+                <tr>
+                    <td class="mono-cell nowrap">{{ n.created_at | utc }}</td>
+                    <td class="nowrap">{{ n.author_username or 'System' }}</td>
+                    <td>{{ n.note }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <div class="empty-state section-gap-sm">
+        <p class="empty-state-title">No investigation notes recorded</p>
+        <p class="empty-state-text">Add a note above to document your investigation findings.</p>
+    </div>
+    {% endif %}
+</section>
+
+<section class="panel section-gap" aria-labelledby="alert-history-heading">
+    <div class="panel-header">
+        <h2 id="alert-history-heading" class="panel-title">Status &amp; Audit History</h2>
+        <p class="panel-subtitle">Chronological audit trail recorded in SQLite for this alert.</p>
+    </div>
+
+    {% if history %}
+    <div class="table-wrap">
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th>Timestamp (UTC)</th>
+                    <th>Action</th>
+                    <th>Administrator</th>
+                    <th>Details</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for entry in history %}
+                <tr>
+                    <td class="mono-cell nowrap">{{ entry.created_at | utc }}</td>
+                    <td class="nowrap"><span class="status-pill status-pill-muted">{{ entry.action }}</span></td>
+                    <td class="nowrap">{{ entry.actor_username or 'System' }}</td>
+                    <td>{{ entry.explanation }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <div class="empty-state">
+        <p class="empty-state-title">No audit history entries</p>
+        <p class="empty-state-text">Audit entries are recorded when alerts are created, updated, or annotated.</p>
+    </div>
+    {% endif %}
+</section>
+{% endblock %}
